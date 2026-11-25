@@ -44,3 +44,6 @@ export type SavedMap = {
   }>;
   updatedAt: number;
 };
+
+/** The positioned graph part of a saved map, without memo metadata. */
+export type MapGraph = Pick<SavedMap, "nodes" | "edges">;

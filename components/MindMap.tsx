@@ -27,16 +27,13 @@ import {
   useState,
 } from "react";
 import EditableNode, { type EditableNodeData } from "./EditableNode";
-import type { SavedMap } from "@/lib/types";
+import type { MapGraph, SavedMap } from "@/lib/types";
 import { exportToJSON, exportToMarkdown } from "@/lib/export";
 import { toPng } from "html-to-image";
 
 type FlowNode = Node<EditableNodeData>;
 
-export type MindMapValue = {
-  nodes: SavedMap["nodes"];
-  edges: SavedMap["edges"];
-};
+export type MindMapValue = MapGraph;
 
 type MindMapProps = {
   /** Bumped whenever the parent supplies a fresh map and wants to reset state. */
@@ -78,6 +75,24 @@ function buildFlowEdges(input: SavedMap["edges"]): Edge[] {
   }));
 }
 
+function toMindMapValue(nodes: FlowNode[], edges: Edge[]): MindMapValue {
+  return {
+    nodes: nodes.map((n) => ({
+      id: n.id,
+      label: n.data.label,
+      isRoot: n.data.isRoot,
+      x: n.position.x,
+      y: n.position.y,
+    })),
+    edges: edges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      label: typeof e.label === "string" ? e.label : undefined,
+    })),
+  };
+}
+
 function MindMapInner({
   syncKey,
   initialNodes,
@@ -91,11 +106,23 @@ function MindMapInner({
     buildFlowEdges(initialEdges)
   );
 
-  useEffect(() => {
-    if (syncKey === undefined) return;
-    setNodes(buildFlowNodes(initialNodes));
-    setEdges(buildFlowEdges(initialEdges));
-  }, [syncKey, initialNodes, initialEdges, setNodes, setEdges]);
+  // Pull in merged nodes/edges only when the parent bumps syncKey. This is a
+  // render-time adjustment rather than an effect: the parent re-renders with a
+  // new `initialNodes` array after every onChange, so syncing on those props
+  // would feed our own changes back into us forever. Existing flow objects are
+  // kept so React Flow's selection, measurements and in-progress drags survive.
+  const [appliedSyncKey, setAppliedSyncKey] = useState(syncKey);
+  if (syncKey !== appliedSyncKey) {
+    setAppliedSyncKey(syncKey);
+    setNodes((current) => {
+      const byId = new Map(current.map((n) => [n.id, n]));
+      return buildFlowNodes(initialNodes).map((n) => byId.get(n.id) ?? n);
+    });
+    setEdges((current) => {
+      const byId = new Map(current.map((e) => [e.id, e]));
+      return buildFlowEdges(initialEdges).map((e) => byId.get(e.id) ?? e);
+    });
+  }
 
   const handleLabelChange = useCallback(
     (id: string, label: string) => {
@@ -128,22 +155,9 @@ function MindMapInner({
 
   useEffect(() => {
     if (!onChange) return;
-    const value: MindMapValue = {
-      nodes: nodes.map((n) => ({
-        id: n.id,
-        label: n.data.label,
-        isRoot: n.data.isRoot,
-        x: n.position.x,
-        y: n.position.y,
-      })),
-      edges: edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: typeof e.label === "string" ? e.label : undefined,
-      })),
-    };
-    onChange(value);
+    // Report once when a drag ends rather than on every pointer move.
+    if (nodes.some((n) => n.dragging)) return;
+    onChange(toMindMapValue(nodes, edges));
   }, [nodes, edges, onChange]);
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -151,7 +165,7 @@ function MindMapInner({
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as any)) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as globalThis.Node)) {
         setDropdownOpen(false);
       }
     }
@@ -194,21 +208,7 @@ function MindMapInner({
                 <button
                   type="button"
                   onClick={() => {
-                    exportToJSON(
-                      nodes.map((n) => ({
-                        id: n.id,
-                        label: n.data.label,
-                        isRoot: n.data.isRoot,
-                        x: n.position.x,
-                        y: n.position.y,
-                      })),
-                      edges.map((e) => ({
-                        id: e.id,
-                        source: e.source,
-                        target: e.target,
-                        label: typeof e.label === "string" ? e.label : undefined,
-                      }))
-                    );
+                    exportToJSON(toMindMapValue(nodes, edges));
                     setDropdownOpen(false);
                   }}
                   className="group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-900 transition"
@@ -219,21 +219,7 @@ function MindMapInner({
                 <button
                   type="button"
                   onClick={() => {
-                    exportToMarkdown(
-                      nodes.map((n) => ({
-                        id: n.id,
-                        label: n.data.label,
-                        isRoot: n.data.isRoot,
-                        x: n.position.x,
-                        y: n.position.y,
-                      })),
-                      edges.map((e) => ({
-                        id: e.id,
-                        source: e.source,
-                        target: e.target,
-                        label: typeof e.label === "string" ? e.label : undefined,
-                      }))
-                    );
+                    exportToMarkdown(toMindMapValue(nodes, edges));
                     setDropdownOpen(false);
                   }}
                   className="group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-900 transition"

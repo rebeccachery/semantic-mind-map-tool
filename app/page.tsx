@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Recorder from "@/components/Recorder";
 import MindMap, { type MindMapValue } from "@/components/MindMap";
 import { radialLayout } from "@/lib/layout";
-import { mergeGraph, mergeLayout, prefixNodeIds } from "@/lib/merge";
+import { applyMergeDelta } from "@/lib/merge";
 import { clearMap, joinTranscripts, loadMap, saveMap } from "@/lib/storage";
 import type { ExtractedMap, MergeDelta, SavedMap } from "@/lib/types";
+
+const SAVE_DEBOUNCE_MS = 400;
 
 type Status =
   | { kind: "idle" }
@@ -23,7 +25,7 @@ export default function Home() {
   const [showTranscript, setShowTranscript] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [syncKey, setSyncKey] = useState(0);
-  const hydratedRef = useRef(false);
+  const latestMapRef = useRef<SavedMap | null>(null);
 
   useEffect(() => {
     const restored = loadMap();
@@ -33,23 +35,31 @@ export default function Home() {
       setMap(restored);
       setStatus({ kind: "ready" });
     }
-    hydratedRef.current = true;
+  }, []);
+
+  // Persist edits, debounced so bursts of canvas changes cost one write.
+  useEffect(() => {
+    latestMapRef.current = map;
+    if (!map) return;
+    const timer = setTimeout(() => saveMap(map), SAVE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [map]);
+
+  // Flush any pending save if the tab is closed or reloaded mid-debounce.
+  useEffect(() => {
+    function flush() {
+      if (latestMapRef.current) saveMap(latestMapRef.current);
+    }
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
   }, []);
 
   const handleMapChange = useCallback((value: MindMapValue) => {
-    setMap((prev) => {
-      if (!prev) return prev;
-      const memos = prev.memos ?? [];
-      const next: SavedMap = {
-        transcript: joinTranscripts(memos),
-        memos,
-        nodes: value.nodes,
-        edges: value.edges,
-        updatedAt: Date.now(),
-      };
-      saveMap(next);
-      return next;
-    });
+    setMap((prev) =>
+      prev
+        ? { ...prev, nodes: value.nodes, edges: value.edges, updatedAt: Date.now() }
+        : prev
+    );
   }, []);
 
   async function handleAudio(file: File) {
@@ -92,7 +102,6 @@ export default function Home() {
           transcript: joinTranscripts(memos),
         };
         setMap(next);
-        saveMap(next);
         setResetKey((k) => k + 1);
         setStatus({ kind: "ready" });
         return;
@@ -132,29 +141,11 @@ export default function Home() {
         return;
       }
 
-      const memoId = `memo-${Date.now()}`;
-      const prefixed = prefixNodeIds(delta, memoId);
-      const merged = mergeGraph(map, prefixed);
-      const memoIndex = (map.memos ?? []).length;
-      const nodes = mergeLayout(
-        map.nodes,
-        prefixed.nodes,
-        prefixed.edges,
-        memoIndex
-      );
-      const memos = [
-        ...(map.memos ?? []),
-        { id: memoId, transcript: text, addedAt: Date.now() },
-      ];
-      const next: SavedMap = {
-        transcript: joinTranscripts(memos),
-        memos,
-        nodes,
-        edges: merged.edges,
-        updatedAt: Date.now(),
-      };
-      setMap(next);
-      saveMap(next);
+      const now = Date.now();
+      const memo = { id: `memo-${now}`, transcript: text, addedAt: now };
+      // Merge into the latest state, not the `map` captured when this request
+      // started, so canvas edits made while it was in flight aren't lost.
+      setMap((prev) => (prev ? applyMergeDelta(prev, delta, memo) : prev));
       setSyncKey((k) => k + 1);
       setStatus({ kind: "ready" });
     } catch (e) {

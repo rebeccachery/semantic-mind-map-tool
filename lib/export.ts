@@ -1,32 +1,39 @@
-import type { SavedMap } from "./types";
+import type { MapGraph } from "./types";
 
-/**
- * Exports the mind map data to a JSON file.
- */
-export function exportToJSON(nodes: SavedMap["nodes"], edges: SavedMap["edges"]) {
-  const data = {
-    nodes,
-    edges,
-    exportedAt: new Date().toISOString(),
-  };
-  
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
-  
+
   const downloadAnchor = document.createElement("a");
   downloadAnchor.href = url;
-  downloadAnchor.download = `mind-map-${Date.now()}.json`;
+  downloadAnchor.download = filename;
   document.body.appendChild(downloadAnchor);
   downloadAnchor.click();
-  
+
   document.body.removeChild(downloadAnchor);
   URL.revokeObjectURL(url);
 }
 
 /**
- * Exports the mind map to a structured Markdown outline.
+ * Exports the mind map data to a JSON file.
  */
-export function exportToMarkdown(nodes: SavedMap["nodes"], edges: SavedMap["edges"]) {
+export function exportToJSON({ nodes, edges }: MapGraph) {
+  const data = {
+    nodes,
+    edges,
+    exportedAt: new Date().toISOString(),
+  };
+
+  downloadBlob(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+    `mind-map-${Date.now()}.json`
+  );
+}
+
+/**
+ * Renders the mind map as a nested Markdown outline, walking depth-first from
+ * the root (or from nodes with no incoming edges when there is no root).
+ */
+export function buildMarkdown({ nodes, edges }: MapGraph): string {
   // Build adjacency list for traversal: source -> target with edge label
   const adj = new Map<string, Array<{ target: string; label?: string }>>();
   const inDegree = new Map<string, number>();
@@ -44,13 +51,14 @@ export function exportToMarkdown(nodes: SavedMap["nodes"], edges: SavedMap["edge
 
   // Find starting/root nodes (explicit roots, or nodes with no incoming edges)
   const rootNodes = nodes.filter((n) => n.isRoot);
-  const entryNodes = rootNodes.length > 0 
-    ? rootNodes 
+  const entryNodes = rootNodes.length > 0
+    ? rootNodes
     : nodes.filter((n) => (inDegree.get(n.id) ?? 0) === 0);
 
   // If everything is in a cycle or we have no nodes with 0 in-degree, default to the first node
   const starters = entryNodes.length > 0 ? entryNodes : (nodes.length > 0 ? [nodes[0]] : []);
 
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   const visited = new Set<string>();
   let markdown = "# Mind Map Outline\n\n";
 
@@ -58,7 +66,7 @@ export function exportToMarkdown(nodes: SavedMap["nodes"], edges: SavedMap["edge
     if (visited.has(nodeId)) return;
     visited.add(nodeId);
 
-    const node = nodes.find((n) => n.id === nodeId);
+    const node = byId.get(nodeId);
     if (!node) return;
 
     const indent = "  ".repeat(depth);
@@ -85,15 +93,15 @@ export function exportToMarkdown(nodes: SavedMap["nodes"], edges: SavedMap["edge
     });
   }
 
-  const blob = new Blob([markdown], { type: "text/markdown" });
-  const url = URL.createObjectURL(blob);
-  
-  const downloadAnchor = document.createElement("a");
-  downloadAnchor.href = url;
-  downloadAnchor.download = `mind-map-${Date.now()}.md`;
-  document.body.appendChild(downloadAnchor);
-  downloadAnchor.click();
-  
-  document.body.removeChild(downloadAnchor);
-  URL.revokeObjectURL(url);
+  return markdown;
+}
+
+/**
+ * Exports the mind map to a structured Markdown outline.
+ */
+export function exportToMarkdown(graph: MapGraph) {
+  downloadBlob(
+    new Blob([buildMarkdown(graph)], { type: "text/markdown" }),
+    `mind-map-${Date.now()}.md`
+  );
 }
