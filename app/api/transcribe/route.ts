@@ -1,40 +1,37 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getOpenAI } from "@/lib/openai";
+import type { NextRequest } from "next/server";
+import { AppError } from "@/lib/errors";
+import { handleRoute } from "@/lib/http";
+import { maxAudioBytes, transcribeAudio, validateAudio } from "@/lib/transcribe";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+/** POST multipart form with an `audio` file → { text }. */
 export async function POST(req: NextRequest) {
-  try {
-    const formData = await req.formData();
-    const audio = formData.get("audio");
-
-    if (!(audio instanceof File)) {
-      return NextResponse.json(
-        { error: "Missing 'audio' file in form data." },
-        { status: 400 }
+  return handleRoute("transcribe", async (log) => {
+    const limit = maxAudioBytes();
+    const declared = Number(req.headers.get("content-length"));
+    // Allow a little headroom for multipart boundaries and headers.
+    if (Number.isFinite(declared) && declared > limit + 64 * 1024) {
+      throw new AppError(
+        413,
+        "audio_too_large",
+        `Audio file is too large (max ${Math.floor(limit / (1024 * 1024))} MB). Try a shorter recording.`
       );
     }
 
-    if (audio.size === 0) {
-      return NextResponse.json(
-        { error: "Audio file is empty." },
-        { status: 400 }
-      );
+    let formData: FormData;
+    try {
+      formData = await req.formData();
+    } catch {
+      throw new AppError(400, "invalid_form", "Expected multipart form data with an 'audio' file.");
     }
+    const audio = validateAudio(formData.get("audio"), limit);
+    log({ bytes: audio.size, type: audio.type || "unknown" });
 
-    const openai = getOpenAI();
+    const { text, model } = await transcribeAudio(audio);
+    log({ model, chars: text.length });
 
-    const transcription = await openai.audio.transcriptions.create({
-      file: audio,
-      model: "whisper-1",
-      response_format: "json",
-    });
-
-    return NextResponse.json({ text: transcription.text });
-  } catch (e) {
-    const message =
-      e instanceof Error ? e.message : "Failed to transcribe audio.";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+    return Response.json({ text });
+  });
 }
