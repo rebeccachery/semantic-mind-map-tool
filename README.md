@@ -5,14 +5,14 @@
 ![Output](https://img.shields.io/badge/output-editable%20mind%20map-blue)
 ![Framework](https://img.shields.io/badge/framework-Next.js%2016-black)
 ![Language](https://img.shields.io/badge/language-TypeScript-3178C6)
-![AI](https://img.shields.io/badge/AI-Whisper%20%2B%20GPT-10A37F)
+![AI](https://img.shields.io/badge/AI-Whisper%20%2B%20any%20OpenAI--compatible%20LLM-10A37F)
 ![Canvas](https://img.shields.io/badge/canvas-React%20Flow-purple)
 
 A small Next.js prototype that turns a voice memo into an editable mind map.
 
 1. Record audio in the browser (or upload an audio file).
-2. The audio is sent to OpenAI Whisper for transcription.
-3. GPT extracts the key ideas + relationships as a JSON graph.
+2. The audio is transcribed with Whisper (Groq by default).
+3. An LLM extracts the key ideas + relationships as a JSON graph.
 4. The graph is rendered with [React Flow](https://reactflow.dev) so you can
    drag nodes around, double-click to rename, drag between handles to add
    connections, and select + Backspace to delete.
@@ -26,22 +26,31 @@ new ideas are merged in semantically and linked to related existing nodes.
 - Next.js 16 (App Router) + TypeScript
 - Tailwind CSS v4
 - `@xyflow/react` for the mind map canvas
-- `openai` SDK (Whisper for transcription, `gpt-4o-mini` with JSON-schema
-  structured outputs for idea extraction)
+- `openai` SDK against any OpenAI-compatible endpoint. Defaults: Groq,
+  `whisper-large-v3` for transcription and `openai/gpt-oss-120b` with strict
+  JSON-schema output for idea extraction. Models without strict schema
+  support fall back to JSON mode plus local validation (zod).
 
 ## Getting started
 
-You need Node.js 20+ and an OpenAI API key.
+You need Node.js 20.11+ and an API key for an OpenAI-compatible provider.
+The defaults use [Groq](https://console.groq.com/keys), which has a free tier.
 
 ```bash
 npm install
 ```
 
-Create a `.env.local` at the project root:
+Copy the env template and add your key:
 
 ```bash
-OPENAI_API_KEY=sk-...your-key...
+cp .env.example .env.local
+# then set LLM_API_KEY=...
 ```
+
+Everything else is optional. `.env.example` documents each setting:
+`LLM_BASE_URL` / `LLM_MODEL` to switch provider or model, `STT_*` to use a
+different provider for transcription, and `EXTRACT_PROMPT` / `MERGE_PROMPT`
+to pick a prompt version.
 
 Then run the dev server:
 
@@ -52,6 +61,45 @@ npm run dev
 Open <http://localhost:3000>, click **Record**, speak for ~10–60 seconds, hit
 **Stop**, then **Use this recording**. After a few seconds you should see your
 mind map.
+
+## Checks and tests
+
+```bash
+npm run lint        # ESLint
+npm run typecheck   # tsc --noEmit
+npm test            # Vitest unit tests for lib/ and eval/
+npm run test:e2e    # Playwright smoke test (AI calls are mocked; no API key needed)
+npm run eval:validate  # Check eval gold fixtures (see "Evals" below)
+```
+
+The first e2e run needs a browser: `npx playwright install chromium`. On macOS
+12 and older, Playwright's bundled Chromium isn't supported — run against your
+installed Chrome instead with `PW_CHANNEL=chrome npm run test:e2e`.
+
+CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit` and
+`next build` on every push to `main` and every pull request.
+
+## Evals
+
+The eval harness scores extraction against hand-checked gold maps. It's being
+built in stages. So far:
+
+- **One code path**: the API routes and the harness both call
+  `extractMap()` (`lib/extract.ts`) and `extractMergeDelta()`
+  (`lib/mergeExtract.ts`). A variant is just config:
+  `<prompt>@<provider>:<model>`, e.g. `extract.v1@groq:openai/gpt-oss-120b`.
+  Responses carry the variant in an `x-llm-variant` header.
+- **Versioned prompts** live in `lib/prompts/`. Don't edit a published
+  version. Copy it to a new id (`extract.v2`) and register it in
+  `lib/prompts/index.ts`.
+- **Gold fixtures** live in `eval/fixtures/<id>.json`. The format is in
+  `eval/fixture.ts`, and `eval/fixture.schema.json` gives editors
+  autocomplete. `npm run eval:validate` checks shape and semantics: unique
+  ids, edges between known nodes, label collisions, and hallucination traps
+  that collide with gold. After changing `eval/fixture.ts`, regenerate the
+  schema with `npm run eval:validate -- --write-schema`.
+
+Scoring, the runner and the CI gate come next.
 
 ## Editing the map
 
@@ -69,25 +117,42 @@ mind map.
 ```
 app/
   page.tsx                  Main UI: orchestrates record -> transcribe -> extract/merge -> render
-  api/transcribe/route.ts   POST audio -> { text } via OpenAI Whisper
-  api/extract/route.ts      POST text -> { nodes, edges } via GPT structured output (first memo)
-  api/merge/route.ts        POST text + existing map -> delta nodes/edges (subsequent memos)
+  api/transcribe/route.ts   POST audio -> { text } (thin wrapper over lib/transcribe.ts)
+  api/extract/route.ts      POST text -> { nodes, edges } for the first memo (lib/extract.ts)
+  api/merge/route.ts        POST text + existing map -> delta nodes/edges (lib/mergeExtract.ts)
 components/
   Recorder.tsx              MediaRecorder + file upload
   MindMap.tsx               React Flow canvas
   EditableNode.tsx          Custom node with inline rename
 lib/
-  openai.ts                 Shared OpenAI client
+  llm.ts                    Provider-agnostic LLM/STT config + clients (env-driven, Groq defaults)
+  structured.ts             Structured JSON output: strict json_schema → json_object fallback + repair
+  extract.ts                Transcript → map (prompt, call, post-processing)
+  mergeExtract.ts           Transcript + existing map → delta
+  transcribe.ts             Audio validation + transcription
+  prompts/                  Versioned prompts (extract.v1, merge.v1)
+  schemas.ts                zod schemas for requests and model output, input limits
+  http.ts, errors.ts        Route helpers: JSON parsing, safe error mapping, request logs
   layout.ts                 Radial auto-layout for fresh maps
   merge.ts                  Graph merge, id prefixing, incremental layout
   storage.ts                localStorage helpers (+ memo history migration)
   types.ts                  Shared types
+eval/
+  fixture.ts                Gold fixture format + validator
+  fixture.schema.json       Generated JSON Schema for editors
+  fixtures/                 Gold fixtures
+scripts/
+  eval-validate.ts          npm run eval:validate
 ```
 
 ## Notes / known limitations
 
 - Single-user, single-map prototype. There's no auth and no server-side DB.
-- Audio is sent to OpenAI; nothing else is stored remotely.
+- Audio and transcripts are sent to the configured AI provider (Groq by
+  default); nothing else is stored remotely. Server logs record sizes,
+  timings and model info, never transcript or audio content.
+- Limits: transcripts up to 20,000 characters, audio up to 25 MB (Groq's
+  free-tier cap; set `STT_MAX_BYTES` for other providers).
 - Browser support for `MediaRecorder` with `audio/webm` is required for
   recording. Uploads accept any format Whisper supports (mp3, m4a, wav, etc.).
 - For voice memos longer than ~5 minutes, transcription can take a while; the
