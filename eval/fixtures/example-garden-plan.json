@@ -1,0 +1,53 @@
+{
+  "$schema": "../fixture.schema.json",
+  "id": "example-garden-plan",
+  "kind": "extract",
+  "tags": ["single-topic", "very-short"],
+  "notes": "Format example for Sprint 2. Replace or delete once real fixtures exist.",
+  "transcript": "Okay so I'm planning the vegetable garden for spring. Tomatoes are the priority, they need the sunniest bed, so the south side. I want to start a compost bin to fix the soil, it's pretty clay-heavy. And I still haven't decided whether to put in a drip irrigation line or just water by hand.",
+  "root": {
+    "label": "Spring Vegetable Garden",
+    "aliases": ["Garden Plan", "Vegetable Garden Plan"]
+  },
+  "nodes": [
+    {
+      "id": "tomatoes",
+      "label": "Prioritize Tomatoes",
+      "aliases": ["Grow Tomatoes", "Tomato Priority"],
+      "importance": "required"
+    },
+    {
+      "id": "sunny-bed",
+      "label": "South Side Sunny Bed",
+      "aliases": ["Sunniest Bed", "Full Sun Location"],
+      "importance": "required"
+    },
+    {
+      "id": "compost",
+      "label": "Start Compost Bin",
+      "aliases": ["Compost Bin", "Use Compost"],
+      "importance": "required"
+    },
+    {
+      "id": "clay-soil",
+      "label": "Clay Heavy Soil",
+      "aliases": ["Improve Clay Soil", "Fix The Soil"],
+      "importance": "optional"
+    },
+    {
+      "id": "watering",
+      "label": "Drip Or Hand Watering",
+      "aliases": ["Watering Decision", "Drip Irrigation Question"],
+      "importance": "required"
+    }
+  ],
+  "edges": [
+    { "source": "root", "target": "tomatoes", "importance": "required" },
+    { "source": "tomatoes", "target": "sunny-bed", "importance": "required" },
+    { "source": "root", "target": "compost", "importance": "required" },
+    { "source": "compost", "target": "clay-soil", "importance": "optional" },
+    { "source": "root", "target": "watering", "importance": "required" }
+  ],
+  "forbidden": ["Pest Control", "Raised Beds", "Harvest Schedule"],
+  "review": null
+}
