@@ -1,8 +1,8 @@
 import { AppError } from "./errors";
+import { DEFAULT_MAX_AUDIO_BYTES, formatMegabytes } from "./limits";
 import { clientFor, getSttConfig, type EndpointConfig, type SttClient } from "./llm";
 
-/** Groq's free-tier upload limit for speech-to-text. Override with STT_MAX_BYTES. */
-export const DEFAULT_MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+export { DEFAULT_MAX_AUDIO_BYTES };
 
 const AUDIO_EXTENSIONS = /\.(flac|m4a|mp3|mp4|mpeg|mpga|oga|ogg|opus|wav|webm)$/i;
 
@@ -20,11 +20,10 @@ export function validateAudio(audio: unknown, maxBytes = maxAudioBytes()): File 
     throw new AppError(400, "empty_audio", "Audio file is empty.");
   }
   if (audio.size > maxBytes) {
-    const mb = Math.floor(maxBytes / (1024 * 1024));
     throw new AppError(
       413,
       "audio_too_large",
-      `Audio file is too large (max ${mb} MB). Try a shorter recording.`
+      `Audio file is too large (max ${formatMegabytes(maxBytes)}). Try a shorter recording.`
     );
   }
   const type = audio.type.toLowerCase();

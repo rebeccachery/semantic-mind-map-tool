@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { MAX_RECORDING_MS, RECORDER_BITS_PER_SECOND } from "@/lib/limits";
 
 type RecorderProps = {
   onAudio: (file: File) => void;
@@ -50,10 +51,11 @@ export default function Recorder({ onAudio, disabled }: RecorderProps) {
       const mimeType = MediaRecorder.isTypeSupported("audio/webm")
         ? "audio/webm"
         : "";
-      const recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined
-      );
+      // A low speech bitrate keeps long memos under the upload limit.
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: RECORDER_BITS_PER_SECOND,
+      });
       chunksRef.current = [];
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
@@ -76,7 +78,9 @@ export default function Recorder({ onAudio, disabled }: RecorderProps) {
       startedAtRef.current = Date.now();
       setElapsed(0);
       tickRef.current = setInterval(() => {
-        setElapsed(Date.now() - startedAtRef.current);
+        const ms = Date.now() - startedAtRef.current;
+        setElapsed(ms);
+        if (ms >= MAX_RECORDING_MS) stopRecording();
       }, 250);
       setIsRecording(true);
     } catch (e) {
@@ -126,7 +130,7 @@ export default function Recorder({ onAudio, disabled }: RecorderProps) {
             className="inline-flex items-center gap-2 rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-zinc-800"
           >
             <span className="h-2.5 w-2.5 rounded-sm bg-white" />
-            Stop ({formatTime(elapsed)})
+            Stop ({formatTime(elapsed)} / {formatTime(MAX_RECORDING_MS)})
           </button>
         )}
 

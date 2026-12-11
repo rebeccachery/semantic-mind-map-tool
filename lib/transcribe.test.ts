@@ -39,10 +39,10 @@ describe("validateAudio", () => {
 });
 
 describe("maxAudioBytes", () => {
-  it("defaults to 25 MB and honours STT_MAX_BYTES", () => {
-    expect(maxAudioBytes({})).toBe(25 * 1024 * 1024);
+  it("defaults to 4 MB (under Vercel's body limit) and honours STT_MAX_BYTES", () => {
+    expect(maxAudioBytes({})).toBe(4 * 1024 * 1024);
     expect(maxAudioBytes({ STT_MAX_BYTES: "1000" })).toBe(1000);
-    expect(maxAudioBytes({ STT_MAX_BYTES: "lots" })).toBe(25 * 1024 * 1024);
+    expect(maxAudioBytes({ STT_MAX_BYTES: "lots" })).toBe(4 * 1024 * 1024);
   });
 });
 
