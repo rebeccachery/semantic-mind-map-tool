@@ -27,7 +27,7 @@ import {
   useState,
 } from "react";
 import EditableNode, { type EditableNodeData } from "./EditableNode";
-import type { MapGraph, SavedMap } from "@/lib/types";
+import type { MapGraph, MemoEntry, SavedMap } from "@/lib/types";
 import { exportToJSON, exportToMarkdown } from "@/lib/export";
 import { toPng } from "html-to-image";
 
@@ -42,6 +42,8 @@ type MindMapProps = {
   syncKey?: string | number;
   initialNodes: SavedMap["nodes"];
   initialEdges: SavedMap["edges"];
+  /** Included in JSON exports so an import restores the transcripts too. */
+  memos?: MemoEntry[];
   onChange?: (value: MindMapValue) => void;
 };
 
@@ -97,6 +99,7 @@ function MindMapInner({
   syncKey,
   initialNodes,
   initialEdges,
+  memos,
   onChange,
 }: Omit<MindMapProps, "resetKey">) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(
@@ -169,8 +172,15 @@ function MindMapInner({
         setDropdownOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setDropdownOpen(false);
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   return (
@@ -196,6 +206,8 @@ function MindMapInner({
             <button
               type="button"
               onClick={() => setDropdownOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={dropdownOpen}
               className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-800 shadow-md transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-zinc-500">
@@ -208,7 +220,7 @@ function MindMapInner({
                 <button
                   type="button"
                   onClick={() => {
-                    exportToJSON(toMindMapValue(nodes, edges));
+                    exportToJSON(toMindMapValue(nodes, edges), memos);
                     setDropdownOpen(false);
                   }}
                   className="group flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-900 transition"

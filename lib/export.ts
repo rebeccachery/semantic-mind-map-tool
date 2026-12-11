@@ -1,4 +1,7 @@
-import type { MapGraph } from "./types";
+import type { MapGraph, MemoEntry } from "./types";
+
+/** Bumped if the JSON export format changes incompatibly. */
+export const EXPORT_FORMAT_VERSION = 1;
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -13,15 +16,28 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/**
- * Exports the mind map data to a JSON file.
- */
-export function exportToJSON({ nodes, edges }: MapGraph) {
-  const data = {
+/** The JSON export: graph plus memo transcripts, so an import restores everything. */
+export function buildJsonExport(
+  { nodes, edges }: MapGraph,
+  memos: MemoEntry[] = [],
+  exportedAt = new Date()
+) {
+  return {
+    format: "semantic-audio-map",
+    version: EXPORT_FORMAT_VERSION,
+    exportedAt: exportedAt.toISOString(),
     nodes,
     edges,
-    exportedAt: new Date().toISOString(),
+    memos,
   };
+}
+
+/**
+ * Exports the mind map data (and its memo transcripts) to a JSON file that
+ * "Import" can load back.
+ */
+export function exportToJSON(graph: MapGraph, memos: MemoEntry[] = []) {
+  const data = buildJsonExport(graph, memos);
 
   downloadBlob(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),

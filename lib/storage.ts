@@ -40,15 +40,20 @@ export function normalizeMap(map: SavedMap): SavedMap {
   };
 }
 
-export function saveMap(map: SavedMap): void {
-  if (typeof window === "undefined") return;
+/**
+ * Saves the map to this browser. Returns false when storage is unavailable
+ * (private mode, quota exceeded, disabled), so the UI can warn the user.
+ */
+export function saveMap(map: SavedMap): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify(normalizeMap(map))
     );
+    return true;
   } catch {
-    // Storage may be unavailable (private mode, quota); ignore.
+    return false;
   }
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearMap, loadMap, saveMap } from "./storage";
 import type { SavedMap } from "./types";
 
@@ -21,6 +21,7 @@ function map(overrides: Partial<SavedMap> = {}): SavedMap {
 
 describe("storage", () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
 
   it("round-trips a map and derives the joined transcript", () => {
     saveMap(map());
@@ -55,6 +56,16 @@ describe("storage", () => {
     );
 
     expect(loadMap()?.memos).toEqual([]);
+  });
+
+  it("reports whether the save worked", () => {
+    expect(saveMap(map())).toBe(true);
+
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    expect(saveMap(map())).toBe(false);
+    spy.mockRestore();
   });
 
   it("clears the saved map", () => {
