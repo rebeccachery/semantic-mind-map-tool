@@ -151,8 +151,43 @@ scripts/
 - Audio and transcripts are sent to the configured AI provider (Groq by
   default); nothing else is stored remotely. Server logs record sizes,
   timings and model info, never transcript or audio content.
-- Limits: transcripts up to 20,000 characters, audio up to 25 MB (Groq's
-  free-tier cap; set `STT_MAX_BYTES` for other providers).
+- Limits: transcripts up to 20,000 characters, audio up to 4 MB (under
+  Vercel's ~4.5 MB request cap; raise `STT_MAX_BYTES` and
+  `NEXT_PUBLIC_MAX_AUDIO_BYTES` on other hosts). The recorder uses a 32 kbps
+  speech bitrate and stops at 15 minutes, which fits under 4 MB. Oversized
+  files are rejected in the browser before upload.
+- A notice under the recorder and the `/privacy` page say where audio goes.
+  Review `app/privacy/page.tsx` before launch and add a contact address.
+- Maps live only in the browser's local storage. If saving fails (storage
+  full, private browsing), a warning suggests exporting. **Export → JSON**
+  includes memo transcripts, and **Import** restores a map from that file.
+- Security headers (CSP, `Permissions-Policy: microphone=(self)`, etc.) are
+  set in `next.config.ts` via `lib/securityHeaders.ts`.
+
+## Access and rate limits
+
+- **Invite codes.** Set `ACCESS_CODES` (comma-separated) and `ACCESS_SECRET`
+  (`openssl rand -base64 48`). Visitors enter a code at `/access` and get a
+  signed, HttpOnly cookie for 30 days. `proxy.ts` sends visitors without a
+  session to `/access`, and the AI routes check the session again themselves
+  (`lib/guard.ts`). Remove a code to revoke everyone who used it; change the
+  secret to sign everyone out. With no codes set the gate is off, which is
+  the default locally and in CI.
+- **Rate limits** (`lib/rateLimit.ts`, counters in Upstash Redis):
+  - per session: 20 memos/hour and 60/day
+  - per IP: double the per-session limits
+  - whole app: 500 memos/day
+  - sign-in: 10 attempts per IP every 15 minutes
+
+  Override any of them with the `RATE_LIMIT_*` env vars. Without Upstash
+  credentials an in-memory limiter is used, which is fine locally.
+- **Fails closed on Vercel.** On production and preview deployments, a
+  missing `ACCESS_CODES`/`ACCESS_SECRET` or missing Upstash credentials makes
+  the app refuse visitors (503) instead of running open. The server log says
+  which variable is missing. If Redis itself is unreachable, requests are
+  allowed after a 2 s timeout so an outage doesn't take the app down.
+- The e2e suite runs with the gate on and tight limits (see
+  `playwright.config.ts`).
 - Browser support for `MediaRecorder` with `audio/webm` is required for
   recording. Uploads accept any format Whisper supports (mp3, m4a, wav, etc.).
 - For voice memos longer than ~5 minutes, transcription can take a while; the

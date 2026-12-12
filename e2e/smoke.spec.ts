@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./helpers";
+
+test.beforeEach(async ({ page }) => signIn(page));
 
 // All AI calls are mocked at the network layer, so no LLM_API_KEY is needed.
 const TRANSCRIPTS = [
@@ -39,7 +42,7 @@ async function mockApis(page: Page) {
 }
 
 async function uploadMemo(page: Page) {
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"][accept="audio/*"]').setInputFiles({
     name: "memo.webm",
     mimeType: "audio/webm",
     buffer: Buffer.from("fake audio"),
@@ -132,4 +135,6 @@ test("record → map → edit → grow → persist", async ({ page }) => {
   expect(savedCompost.x).not.toBe(Math.round(Math.cos(Math.PI) * 260));
 
   expect(consoleErrors.filter((e) => /Maximum update depth/i.test(e))).toEqual([]);
+  // The CSP in next.config.ts must not block anything the app needs.
+  expect(consoleErrors.filter((e) => /Content Security Policy/i.test(e))).toEqual([]);
 });

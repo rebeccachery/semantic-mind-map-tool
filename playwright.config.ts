@@ -30,5 +30,14 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !isCI,
     timeout: 120_000,
+    // Turn the invite gate on (with test-only values) so e2e covers it.
+    // Tight AI limits let a test hit 429 quickly; sign-ins are generous
+    // because every test signs in.
+    env: {
+      ACCESS_CODES: "e2e-invite-code",
+      ACCESS_SECRET: "e2e-only-secret-not-used-anywhere-else-0123456789",
+      RATE_LIMIT_MEMOS_PER_HOUR: "1",
+      RATE_LIMIT_SIGNIN_PER_15_MIN: "500",
+    },
   },
 });
