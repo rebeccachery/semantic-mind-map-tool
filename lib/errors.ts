@@ -6,14 +6,18 @@ import { ConfigError } from "./llm";
  * a generic failure, with details kept in server logs.
  */
 export class AppError extends Error {
+  /** Extra response headers, e.g. Retry-After on 429s. */
+  readonly headers: Record<string, string>;
+
   constructor(
     readonly status: number,
     readonly code: string,
     readonly publicMessage: string,
-    options?: { cause?: unknown }
+    options?: { cause?: unknown; headers?: Record<string, string> }
   ) {
-    super(publicMessage, options);
+    super(publicMessage, { cause: options?.cause });
     this.name = "AppError";
+    this.headers = options?.headers ?? {};
   }
 }
 

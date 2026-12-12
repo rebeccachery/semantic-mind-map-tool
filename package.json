@@ -17,6 +17,8 @@
     "eval:validate": "tsx scripts/eval-validate.ts"
   },
   "dependencies": {
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "@xyflow/react": "^12.10.2",
     "html-to-image": "^1.11.11",
     "next": "16.4.6",

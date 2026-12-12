@@ -95,7 +95,7 @@ export async function handleRoute(
     );
     return Response.json(
       { error: err.publicMessage, code: err.code, requestId },
-      { status: err.status, headers: { "x-request-id": requestId } }
+      { status: err.status, headers: { ...err.headers, "x-request-id": requestId } }
     );
   }
 }

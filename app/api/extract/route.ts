@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { extractMap } from "@/lib/extract";
+import { guardAiRequest } from "@/lib/guard";
 import { handleRoute, readJson, runHeaders } from "@/lib/http";
 import { ExtractRequestSchema } from "@/lib/schemas";
 
@@ -9,6 +10,8 @@ export const maxDuration = 60;
 /** POST { text } → { nodes, edges } for the first memo of a map. */
 export async function POST(req: NextRequest) {
   return handleRoute("extract", async (log) => {
+    const who = await guardAiRequest(req);
+    log({ session: who.sessionId?.slice(0, 8) });
     const { text } = await readJson(req, ExtractRequestSchema);
     log({ chars: text.length });
 

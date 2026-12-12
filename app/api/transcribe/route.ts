@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 import { AppError } from "@/lib/errors";
+import { guardAiRequest } from "@/lib/guard";
 import { handleRoute } from "@/lib/http";
+import { formatMegabytes } from "@/lib/limits";
 import { maxAudioBytes, transcribeAudio, validateAudio } from "@/lib/transcribe";
 
 export const runtime = "nodejs";
@@ -9,6 +11,8 @@ export const maxDuration = 60;
 /** POST multipart form with an `audio` file → { text }. */
 export async function POST(req: NextRequest) {
   return handleRoute("transcribe", async (log) => {
+    const who = await guardAiRequest(req);
+    log({ session: who.sessionId?.slice(0, 8) });
     const limit = maxAudioBytes();
     const declared = Number(req.headers.get("content-length"));
     // Allow a little headroom for multipart boundaries and headers.
@@ -16,7 +20,7 @@ export async function POST(req: NextRequest) {
       throw new AppError(
         413,
         "audio_too_large",
-        `Audio file is too large (max ${Math.floor(limit / (1024 * 1024))} MB). Try a shorter recording.`
+        `Audio file is too large (max ${formatMegabytes(limit)}). Try a shorter recording.`
       );
     }
 
