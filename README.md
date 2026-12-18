@@ -1,199 +1,131 @@
 # Semantic Audio Map
-![Status](https://img.shields.io/badge/status-active-brightgreen)
-![Stage](https://img.shields.io/badge/stage-prototype-orange)
-![Input](https://img.shields.io/badge/input-voice%20memo-red)
-![Output](https://img.shields.io/badge/output-editable%20mind%20map-blue)
-![Framework](https://img.shields.io/badge/framework-Next.js%2016-black)
-![Language](https://img.shields.io/badge/language-TypeScript-3178C6)
-![AI](https://img.shields.io/badge/AI-Whisper%20%2B%20any%20OpenAI--compatible%20LLM-10A37F)
-![Canvas](https://img.shields.io/badge/canvas-React%20Flow-purple)
 
-A small Next.js prototype that turns a voice memo into an editable mind map.
+**Talk through an idea, get an editable mind map.** Record a voice memo and the app transcribes it, pulls out the key ideas and how they relate, and draws them as a graph you can rearrange, rename and keep growing with more memos.
 
-1. Record audio in the browser (or upload an audio file).
-2. The audio is transcribed with Whisper (Groq by default).
-3. An LLM extracts the key ideas + relationships as a JSON graph.
-4. The graph is rendered with [React Flow](https://reactflow.dev) so you can
-   drag nodes around, double-click to rename, drag between handles to add
-   connections, and select + Backspace to delete.
+[![CI](https://github.com/rebeccachery/semantic-mind-map-tool/actions/workflows/ci.yml/badge.svg)](https://github.com/rebeccachery/semantic-mind-map-tool/actions/workflows/ci.yml)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
+![Deployed on Vercel](https://img.shields.io/badge/deployed-Vercel-000)
 
-The current map is auto-saved to `localStorage` in your browser — refresh and
-your work is still there. Record additional memos to **grow** the same map;
-new ideas are merged in semantically and linked to related existing nodes.
+**Live:** [semantic-audio-map.vercel.app](https://semantic-audio-map.vercel.app). It's a private beta, so you'll need an invite code; ask me for one via my GitHub profile.
 
-## Stack
+![Demo: two voice memos become one mind map, then a node is renamed inline](docs/demo.gif)
 
-- Next.js 16 (App Router) + TypeScript
-- Tailwind CSS v4
-- `@xyflow/react` for the mind map canvas
-- `openai` SDK against any OpenAI-compatible endpoint. Defaults: Groq,
-  `whisper-large-v3` for transcription and `openai/gpt-oss-120b` with strict
-  JSON-schema output for idea extraction. Models without strict schema
-  support fall back to JSON mode plus local validation (zod).
+<sub>Demo recorded with sample memos and canned AI responses, so it's reproducible without an API key. Everything else in the recording is the real app.</sub>
 
-## Getting started
+## What it does
 
-You need Node.js 20.11+ and an API key for an OpenAI-compatible provider.
-The defaults use [Groq](https://console.groq.com/keys), which has a free tier.
+- **Record or upload** a memo in the browser. It's transcribed with Whisper.
+- **Get a map:** an LLM extracts 4–10 ideas, a root topic and labelled relationships, laid out as a radial graph ([React Flow](https://reactflow.dev)).
+- **Keep talking:** each new memo is merged into the same map. New ideas attach to related existing ones, and duplicates are skipped.
+- **Edit freely:** drag nodes, double-click to rename, draw or delete connections.
+- **Export** as PNG, Markdown or JSON. A JSON export (transcripts included) can be imported back.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Browser recorder<br/>32 kbps Opus"] -->|audio| T["/api/transcribe"]
+    T -->|Whisper| G[("Groq")]
+    T -->|transcript| C{"First memo?"}
+    C -->|yes| E["/api/extract"]
+    C -->|no| M["/api/merge<br/>+ existing map"]
+    E -->|strict JSON schema| G
+    M -->|strict JSON schema| G
+    E -->|nodes + edges| L["Radial layout"]
+    M -->|new nodes + edges| L
+    L --> R["React Flow canvas<br/>autosaved locally"]
+```
+
+Every API route passes through the same guard: invite-code session, then rate limits, then input validation. Only after that does it call the model.
+
+## Engineering highlights
+
+**Reliable structured output from any model**
+- A provider-agnostic LLM layer (`lib/llm.ts`). Any OpenAI-compatible API (Groq, OpenAI, OpenRouter, Gemini, Ollama) works by changing environment variables only.
+- One zod schema per payload generates the strict JSON Schema sent to the model *and* validates what comes back, so the contract and the checks can't drift apart.
+- If a model rejects strict schema mode, the call falls back to JSON mode with the schema in the prompt and remembers that for later calls. Invalid replies get one repair retry that shows the model its own validation errors (`lib/structured.ts`).
+- Model output is normalized before it reaches the UI: duplicate ids, extra roots, dangling and repeated edges, and merge nodes that duplicate existing labels are all fixed.
+
+**Built to be measured**
+- The API and the eval harness call the same functions (`extractMap`, `extractMergeDelta`). A variant is just config: `<prompt>@<provider>:<model>`.
+- Prompts are versioned (`lib/prompts/`), and each response reports the variant that produced it in an `x-llm-variant` header.
+- The gold-fixture format and validator for the eval harness are in place (`eval/`). Scoring and a CI quality gate are next (see [Evals](#evals)).
+
+**Production hardening**
+- **Invite-code gate:** HMAC-signed, HttpOnly session cookies. Checked in `proxy.ts` *and* again inside every AI route. Removing a code revokes its sessions.
+- **Rate limits in Upstash Redis:** per session (20 memos/hour, 60/day), per IP and app-wide (500/day). Blocked requests get a `429` with `Retry-After`. Sign-in attempts are limited separately.
+- **Fails closed:** if a Vercel deployment is missing its access or rate-limit config, the app refuses visitors instead of running open.
+- **Input limits** on transcripts, audio size and type, and map size. Uploads are capped under Vercel's body limit, and oversized files are rejected in the browser before upload.
+- **Safe errors:** users see friendly messages with a request id; provider details stay in server logs. Logs never contain transcripts or audio.
+- **CSP and security headers**, a microphone-only `Permissions-Policy`, and a plain-language [privacy page](https://semantic-audio-map.vercel.app/privacy).
+
+**Tested**
+- 127 unit tests (Vitest): the structured-output fallback with a mocked LLM, normalization, sessions and token tampering, rate-limit windows, import repair, and more.
+- 10 Playwright end-to-end tests on a production build, with the gate on: the record → map → edit → grow flow, an edit made while a merge is still in flight, invite sign-in, `401`/`429` responses, import/export, CSP and save-failure handling.
+- GitHub Actions runs lint, typecheck, `npm audit`, unit tests, fixture validation, a build and the e2e tests on every push and PR.
+
+## Tech stack
+
+Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · React Flow (`@xyflow/react`) · zod · OpenAI SDK against Groq (`whisper-large-v3`, `openai/gpt-oss-120b`) · Upstash Redis · Vitest · Playwright · Vercel
+
+## Run it locally
+
+Requires Node.js 20.11+ and a [Groq API key](https://console.groq.com/keys) (free tier) or any OpenAI-compatible key.
 
 ```bash
 npm install
+cp .env.example .env.local   # set LLM_API_KEY=...
+npm run dev                  # http://localhost:3000
 ```
 
-Copy the env template and add your key:
+Locally the invite gate is off and rate limits use an in-memory store, so only `LLM_API_KEY` is required. `.env.example` documents every setting: provider and model, prompt versions, upload limits, access codes, Upstash and rate limits.
+
+## Tests
 
 ```bash
-cp .env.example .env.local
-# then set LLM_API_KEY=...
+npm run lint && npm run typecheck
+npm test               # unit tests
+npm run test:e2e       # Playwright (AI mocked; first run: npx playwright install chromium)
+npm run eval:validate  # validate eval gold fixtures
 ```
-
-Everything else is optional. `.env.example` documents each setting:
-`LLM_BASE_URL` / `LLM_MODEL` to switch provider or model, `STT_*` to use a
-different provider for transcription, and `EXTRACT_PROMPT` / `MERGE_PROMPT`
-to pick a prompt version.
-
-Then run the dev server:
-
-```bash
-npm run dev
-```
-
-Open <http://localhost:3000>, click **Record**, speak for ~10–60 seconds, hit
-**Stop**, then **Use this recording**. After a few seconds you should see your
-mind map.
-
-## Checks and tests
-
-```bash
-npm run lint        # ESLint
-npm run typecheck   # tsc --noEmit
-npm test            # Vitest unit tests for lib/ and eval/
-npm run test:e2e    # Playwright smoke test (AI calls are mocked; no API key needed)
-npm run eval:validate  # Check eval gold fixtures (see "Evals" below)
-```
-
-The first e2e run needs a browser: `npx playwright install chromium`. On macOS
-12 and older, Playwright's bundled Chromium isn't supported — run against your
-installed Chrome instead with `PW_CHANNEL=chrome npm run test:e2e`.
-
-CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit` and
-`next build` on every push to `main` and every pull request.
 
 ## Evals
 
-The eval harness scores extraction against hand-checked gold maps. It's being
-built in stages. So far:
+The goal is to change prompts and models based on measurements rather than impressions. Plan:
 
-- **One code path**: the API routes and the harness both call
-  `extractMap()` (`lib/extract.ts`) and `extractMergeDelta()`
-  (`lib/mergeExtract.ts`). A variant is just config:
-  `<prompt>@<provider>:<model>`, e.g. `extract.v1@groq:openai/gpt-oss-120b`.
-  Responses carry the variant in an `x-llm-variant` header.
-- **Versioned prompts** live in `lib/prompts/`. Don't edit a published
-  version. Copy it to a new id (`extract.v2`) and register it in
-  `lib/prompts/index.ts`.
-- **Gold fixtures** live in `eval/fixtures/<id>.json`. The format is in
-  `eval/fixture.ts`, and `eval/fixture.schema.json` gives editors
-  autocomplete. `npm run eval:validate` checks shape and semantics: unique
-  ids, edges between known nodes, label collisions, and hallucination traps
-  that collide with gold. After changing `eval/fixture.ts`, regenerate the
-  schema with `npm run eval:validate -- --write-schema`.
-
-Scoring, the runner and the CI gate come next.
-
-## Editing the map
-
-- **Rename**: double-click any node, type, press `Enter`.
-- **Connect**: drag from the small dot at the bottom of one node to the dot at
-  the top of another.
-- **Delete**: select a node or edge and press `Backspace` or `Delete`.
-- **Re-arrange**: drag nodes anywhere on the canvas.
-- **New map**: click **New map** in the header to clear and start over.
-- **Grow the map**: with a map open, record or upload another memo — new ideas
-  are added and connected to the existing graph (duplicates are skipped).
+| Stage | Status |
+|---|---|
+| Shared code path, versioned prompts, provider-agnostic client | ✅ Done |
+| Gold-fixture format (aliases, required/optional nodes, hallucination traps, reviewer sign-off) + validator | ✅ Done |
+| 24–30 human-reviewed gold transcripts covering rambling, self-corrections, lists, ASR noise, merges | Next |
+| Offline scorer: alias + local-embedding matching, Hungarian assignment, node/edge F1, hallucination rate | Planned |
+| Runner with response cache and replay, paired comparisons with bootstrap CIs | Planned |
+| CI gate: fail a PR when quality drops past the measured run-to-run noise | Planned |
 
 ## Project layout
 
 ```
 app/
-  page.tsx                  Main UI: orchestrates record -> transcribe -> extract/merge -> render
-  api/transcribe/route.ts   POST audio -> { text } (thin wrapper over lib/transcribe.ts)
-  api/extract/route.ts      POST text -> { nodes, edges } for the first memo (lib/extract.ts)
-  api/merge/route.ts        POST text + existing map -> delta nodes/edges (lib/mergeExtract.ts)
-components/
-  Recorder.tsx              MediaRecorder + file upload
-  MindMap.tsx               React Flow canvas
-  EditableNode.tsx          Custom node with inline rename
+  page.tsx                 UI: record → transcribe → extract/merge → render
+  access/, privacy/        Invite-code page, privacy page
+  api/{transcribe,extract,merge,access}/route.ts
+components/                Recorder, MindMap (React Flow), EditableNode
 lib/
-  llm.ts                    Provider-agnostic LLM/STT config + clients (env-driven, Groq defaults)
-  structured.ts             Structured JSON output: strict json_schema → json_object fallback + repair
-  extract.ts                Transcript → map (prompt, call, post-processing)
-  mergeExtract.ts           Transcript + existing map → delta
-  transcribe.ts             Audio validation + transcription
-  prompts/                  Versioned prompts (extract.v1, merge.v1)
-  schemas.ts                zod schemas for requests and model output, input limits
-  http.ts, errors.ts        Route helpers: JSON parsing, safe error mapping, request logs
-  layout.ts                 Radial auto-layout for fresh maps
-  merge.ts                  Graph merge, id prefixing, incremental layout
-  storage.ts                localStorage helpers (+ memo history migration)
-  types.ts                  Shared types
-eval/
-  fixture.ts                Gold fixture format + validator
-  fixture.schema.json       Generated JSON Schema for editors
-  fixtures/                 Gold fixtures
-scripts/
-  eval-validate.ts          npm run eval:validate
+  llm.ts, structured.ts    Provider config; structured output with fallback + repair
+  extract.ts, mergeExtract.ts, transcribe.ts
+  prompts/                 Versioned prompts
+  schemas.ts               zod schemas + input limits
+  access.ts, guard.ts, rateLimit.ts, securityHeaders.ts
+  http.ts, errors.ts       Request parsing, safe error mapping, request logs
+  layout.ts, merge.ts, storage.ts, export.ts, importMap.ts
+proxy.ts                   Invite-code gate for pages and API
+eval/                      Gold-fixture format, schema, fixtures
+e2e/                       Playwright specs
 ```
 
-## Notes / known limitations
+## Limitations and next steps
 
-- Single-user, single-map prototype. There's no auth and no server-side DB.
-- Audio and transcripts are sent to the configured AI provider (Groq by
-  default); nothing else is stored remotely. Server logs record sizes,
-  timings and model info, never transcript or audio content.
-- Limits: transcripts up to 20,000 characters, audio up to 4 MB (under
-  Vercel's ~4.5 MB request cap; raise `STT_MAX_BYTES` and
-  `NEXT_PUBLIC_MAX_AUDIO_BYTES` on other hosts). The recorder uses a 32 kbps
-  speech bitrate and stops at 15 minutes, which fits under 4 MB. Oversized
-  files are rejected in the browser before upload.
-- A notice under the recorder and the `/privacy` page say where audio goes.
-  Review `app/privacy/page.tsx` before launch and add a contact address.
-- Maps live only in the browser's local storage. If saving fails (storage
-  full, private browsing), a warning suggests exporting. **Export → JSON**
-  includes memo transcripts, and **Import** restores a map from that file.
-- Security headers (CSP, `Permissions-Policy: microphone=(self)`, etc.) are
-  set in `next.config.ts` via `lib/securityHeaders.ts`.
-
-## Access and rate limits
-
-- **Invite codes.** Set `ACCESS_CODES` (comma-separated) and `ACCESS_SECRET`
-  (`openssl rand -base64 48`). Visitors enter a code at `/access` and get a
-  signed, HttpOnly cookie for 30 days. `proxy.ts` sends visitors without a
-  session to `/access`, and the AI routes check the session again themselves
-  (`lib/guard.ts`). Remove a code to revoke everyone who used it; change the
-  secret to sign everyone out. With no codes set the gate is off, which is
-  the default locally and in CI.
-- **Rate limits** (`lib/rateLimit.ts`, counters in Upstash Redis):
-  - per session: 20 memos/hour and 60/day
-  - per IP: double the per-session limits
-  - whole app: 500 memos/day
-  - sign-in: 10 attempts per IP every 15 minutes
-
-  Override any of them with the `RATE_LIMIT_*` env vars. Without Upstash
-  credentials an in-memory limiter is used, which is fine locally.
-- **Fails closed on Vercel.** On production and preview deployments, a
-  missing `ACCESS_CODES`/`ACCESS_SECRET` or missing Upstash credentials makes
-  the app refuse visitors (503) instead of running open. The server log says
-  which variable is missing. If Redis itself is unreachable, requests are
-  allowed after a 2 s timeout so an outage doesn't take the app down.
-- The e2e suite runs with the gate on and tight limits (see
-  `playwright.config.ts`).
-- Browser support for `MediaRecorder` with `audio/webm` is required for
-  recording. Uploads accept any format Whisper supports (mp3, m4a, wav, etc.).
-- For voice memos longer than ~5 minutes, transcription can take a while; the
-  serverless `maxDuration` is set to 60s.
-
-## Useful follow-ups
-
-- Server-side persistence + auth.
-- Streaming transcription for long-form content.
+- Maps are stored only in the browser (local storage). No accounts or server-side DB yet; export/import is the backup. Next: auth + Postgres, multiple maps.
+- Recordings are capped at 15 minutes (4 MB). Longer memos would need direct-to-storage uploads and streaming transcription.
+- Undo, a fix for PNG export of large maps, and an accessibility audit are on the list.
