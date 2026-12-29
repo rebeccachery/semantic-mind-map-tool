@@ -41,6 +41,12 @@ export default async function AccessPage({
             This app is in a private beta. Enter your invite code to continue.
           </p>
           <AccessForm nextPath={nextPath} />
+          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
+            No code?{" "}
+            <Link href="/demo" className="underline underline-offset-2">
+              Explore a sample map
+            </Link>
+          </p>
         </>
       )}
       <p className="mt-8 text-xs text-zinc-500 dark:text-zinc-400">

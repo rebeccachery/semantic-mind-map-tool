@@ -195,6 +195,7 @@ function MindMapInner({
         deleteKeyCode={["Backspace", "Delete"]}
         fitView
         fitViewOptions={{ padding: 0.2 }}
+        minZoom={0.2} // the default (0.5) crops wide maps on phones
         proOptions={{ hideAttribution: true }}
       >
         <Background gap={16} />
