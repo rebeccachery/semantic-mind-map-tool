@@ -8,7 +8,7 @@ import { ACCESS_COOKIE, getAccessConfig, verifySessionToken } from "@/lib/access
  */
 
 /** Reachable without an invite code. */
-const PUBLIC_PATHS = new Set(["/access", "/privacy", "/api/access"]);
+const PUBLIC_PATHS = new Set(["/access", "/demo", "/privacy", "/api/access"]);
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

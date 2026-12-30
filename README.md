@@ -7,7 +7,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 ![Deployed on Vercel](https://img.shields.io/badge/deployed-Vercel-000)
 
-**Live:** [semantic-audio-map.vercel.app](https://semantic-audio-map.vercel.app). It's a private beta, so you'll need an invite code; ask me for one via my GitHub profile.
+**Try it:** [explore a sample map](https://semantic-audio-map.vercel.app/demo), no code needed. Recording your own memos is in private beta; ask me for an invite code via my GitHub profile.
 
 ![Demo: two voice memos become one mind map, then a node is renamed inline](docs/demo.gif)
 
@@ -62,7 +62,7 @@ Every API route passes through the same guard: invite-code session, then rate li
 
 **Tested**
 - 127 unit tests (Vitest): the structured-output fallback with a mocked LLM, normalization, sessions and token tampering, rate-limit windows, import repair, and more.
-- 10 Playwright end-to-end tests on a production build, with the gate on: the record → map → edit → grow flow, an edit made while a merge is still in flight, invite sign-in, `401`/`429` responses, import/export, CSP and save-failure handling.
+- 11 Playwright end-to-end tests on a production build, with the gate on: the record → map → edit → grow flow, an edit made while a merge is still in flight, invite sign-in, `401`/`429` responses, import/export, CSP and save-failure handling.
 - GitHub Actions runs lint, typecheck, `npm audit`, unit tests, fixture validation, a build and the e2e tests on every push and PR.
 
 ## Tech stack
@@ -109,6 +109,7 @@ The goal is to change prompts and models based on measurements rather than impre
 app/
   page.tsx                 UI: record → transcribe → extract/merge → render
   access/, privacy/        Invite-code page, privacy page
+  demo/                    Public sample map (no AI calls)
   api/{transcribe,extract,merge,access}/route.ts
 components/                Recorder, MindMap (React Flow), EditableNode
 lib/
